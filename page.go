@@ -1,9 +1,10 @@
 package main
 
 // usagePageHTML renders the "Usage & Cost" resource page. The page is served
-// from the CPA backend origin inside the Management Center iframe, so it asks
-// for the CPA management key and calls the authenticated Management API with
-// Authorization: Bearer <key>. The key is kept in sessionStorage only.
+// from the CPA backend origin inside the Management Center iframe. Because the
+// iframe shares the origin with the management UI, the page first tries to
+// reuse the management key the UI already persisted (obfuscated localStorage
+// entry "cli-proxy-auth"); manual entry is only shown as a fallback.
 func usagePageHTML() string {
 	return `<!doctype html>
 <html lang="ko">
@@ -12,67 +13,104 @@ func usagePageHTML() string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Usage &amp; Cost</title>
 <style>
+/* CPAMC management UI dark theme tokens (warm gray). */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --bg: Canvas; --fg: CanvasText;
-  --muted: color-mix(in srgb, CanvasText 55%, Canvas);
-  --border: color-mix(in srgb, CanvasText 16%, Canvas);
-  --card: color-mix(in srgb, CanvasText 4%, Canvas);
-  --accent: #4f8cff;
-  --warn: #d97706;
-  --err: #dc2626;
+  --bg: #151412;
+  --fg: #f6f4f1;
+  --muted: #9c958d;
+  --muted-2: #c9c3bb;
+  --border: #3a3530;
+  --border-strong: #4a453f;
+  --card: #1d1b18;
+  --card-2: #262320;
+  --hover: #2e2a26;
+  --primary: #8b8680;
+  --primary-hover: #9a948e;
+  --ok: #10b981;
+  --ok-text: #6ee7b7;
+  --ok-bg: rgba(6,78,59,.3);
+  --ok-border: #059669;
+  --warn: #ffd862;
+  --err: #c65746;
+  --err-text: #f1b0a6;
+  --err-bg: rgba(198,87,70,.24);
+  --err-border: rgba(198,87,70,.5);
+  --radius: 12px;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); }
-main { max-width: 1200px; margin: 0 auto; padding: 20px; }
-h1 { font-size: 20px; margin: 0 0 4px; }
-h2 { font-size: 15px; margin: 24px 0 8px; }
-.sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+main { max-width: 1280px; margin: 0 auto; padding: 28px 24px; }
+.hero { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px 24px; margin-bottom: 24px; position: relative; overflow: hidden; }
+.hero::after { content: "USAGE"; position: absolute; right: 18px; top: 50%; transform: translateY(-50%);
+  font-size: 64px; font-weight: 800; letter-spacing: .04em; color: rgba(246,244,241,.04); pointer-events: none; }
+.hero .eyebrow { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .14em; margin-bottom: 6px; }
+h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -.02em; font-weight: 750; }
+h2 { font-size: 11px; margin: 28px 0 12px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .12em; }
+.sub { color: var(--muted); font-size: 12.5px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 input, select, button {
-  font: inherit; color: inherit; background: var(--card);
-  border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+  font: inherit; color: var(--fg); background: var(--card-2);
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 13px;
 }
-button { cursor: pointer; }
-button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-button.toggle-on { background: var(--accent); color: #fff; border-color: var(--accent); }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
-.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-.card .label { font-size: 11px; color: var(--muted); }
-.card .value { font-size: 18px; font-weight: 600; margin-top: 4px; word-break: break-all; }
-.card .note { font-size: 11px; color: var(--warn); margin-top: 2px; }
+input::placeholder { color: var(--muted); }
+input:focus, select:focus { outline: none; border-color: var(--border-strong); }
+button { cursor: pointer; transition: background .15s, border-color .15s, color .15s; color: var(--muted-2); }
+button:hover { background: var(--hover); border-color: var(--border-strong); color: var(--fg); }
+button.primary { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 550; }
+button.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+button.danger { background: var(--err); color: #fff; border-color: var(--err); font-weight: 550; }
+button.toggle-on { background: var(--primary); color: #fff; border-color: var(--primary); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; transition: border-color .15s, background .15s; }
+.card:hover { border-color: var(--border-strong); background: var(--card-2); }
+.card .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.card .value { font-size: 22px; font-weight: 700; margin-top: 8px; word-break: break-all; letter-spacing: -.01em; }
+.card .note { font-size: 11px; color: var(--warn); margin-top: 4px; }
+.panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 14px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th, td { text-align: right; padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+tbody tr:last-child td { border-bottom: none; }
 th:first-child, td:first-child { text-align: left; }
-th { color: var(--muted); font-weight: 500; font-size: 11px; }
-.notice { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--warn);
-  border-radius: 8px; padding: 10px 12px; font-size: 12px; margin: 8px 0; }
-.error { border-left-color: var(--err); color: var(--err); }
-.chart-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
-canvas { width: 100%; height: 160px; display: block; }
-.chart-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+th { color: var(--muted); font-weight: 550; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+tbody tr { transition: background .12s; }
+tbody tr:hover { background: var(--card-2); }
+.notice { background: var(--card); border: 1px solid var(--warn); border-left: 3px solid var(--warn);
+  border-radius: 10px; padding: 10px 12px; font-size: 12px; margin: 8px 0; border-color: var(--border); border-left-color: var(--warn); color: var(--muted-2); }
+.error { border-left-color: var(--err); color: var(--err-text); }
+.chart-box { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; transition: border-color .15s; }
+.chart-box:hover { border-color: var(--border-strong); }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+canvas { width: 100%; height: 170px; display: block; }
+.chart-title { font-size: 11px; color: var(--muted); margin-bottom: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
 .hidden { display: none !important; }
-.pill { display: inline-block; font-size: 11px; border: 1px solid var(--border); border-radius: 99px; padding: 1px 8px; color: var(--muted); }
-.pill.ok { color: #16a34a; border-color: #16a34a; }
-.pill.bad { color: var(--err); border-color: var(--err); }
-dialog { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; max-width: 460px; width: 92vw; }
-dialog::backdrop { background: rgba(0,0,0,.4); }
+.pill { display: inline-block; font-size: 11px; font-weight: 550; border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; color: var(--muted); background: var(--card-2); }
+.pill.ok { color: var(--ok-text); border-color: var(--ok-border); background: var(--ok-bg); }
+.pill.bad { color: var(--err-text); border-color: var(--err-border); background: var(--err-bg); }
+.pill.auto { color: var(--muted-2); border-color: var(--border-strong); background: var(--card-2); }
+dialog { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; max-width: 460px; width: 92vw; padding: 20px; }
+dialog::backdrop { background: rgba(0,0,0,.6); }
 .field { margin: 10px 0; }
 .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .field input { width: 100%; }
-@media (max-width: 640px) { main { padding: 12px; } canvas { height: 130px; } }
+@media (max-width: 640px) { main { padding: 14px; } canvas { height: 140px; } .hero::after { display: none; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>사용량 및 비용 <span style="font-weight:400;font-size:13px;color:var(--muted)">Usage &amp; Cost</span></h1>
-  <div class="sub">logs/access.log에서 수집한 토큰 사용량과 예상 비용 통계입니다.</div>
+  <div class="hero">
+    <div class="eyebrow">Usage &amp; Cost</div>
+    <h1>사용량 및 비용</h1>
+    <div class="sub">logs/access.log에서 수집한 토큰 사용량과 예상 비용 통계입니다. 주요 모델 가격은 자동으로 등록됩니다.</div>
+  </div>
 
-  <section id="auth-section" class="row" style="margin-bottom:14px">
+  <section id="auth-section" class="row hidden" style="margin-bottom:14px">
     <input id="mgmt-key" type="password" placeholder="CPA Management Key" style="min-width:240px">
     <button id="connect-btn" class="primary">연결</button>
+  </section>
+
+  <section class="row" style="margin-bottom:14px">
     <select id="range-select">
       <option value="24h">최근 24시간</option>
       <option value="7d" selected>최근 7일</option>
@@ -80,14 +118,15 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       <option value="all">전체</option>
     </select>
     <span class="row" style="gap:0">
-      <button id="cur-usd" class="toggle-on" style="border-radius:8px 0 0 8px">USD</button>
-      <button id="cur-krw" style="border-radius:0 8px 8px 0">KRW</button>
+      <button id="cur-usd" class="toggle-on" style="border-radius:10px 0 0 10px">USD</button>
+      <button id="cur-krw" style="border-radius:0 10px 10px 0">KRW</button>
     </span>
     <button id="refresh-btn">새로고침</button>
     <button id="pricing-btn">가격 설정</button>
     <button id="rate-btn">환율 설정</button>
-    <button id="cleanup-btn">정리 실행</button>
-    <span id="status-pill" class="pill">미연결</span>
+    <button id="cleanup-btn" class="danger">정리 실행</button>
+    <span id="status-pill" class="pill">연결 중…</span>
+    <span id="key-source-pill" class="pill auto hidden">자동 인증</span>
   </section>
 
   <div id="msg"></div>
@@ -107,7 +146,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     </div>
 
     <h2>모델별 통계</h2>
-    <div style="overflow-x:auto">
+    <div class="panel" style="overflow-x:auto">
       <table>
         <thead><tr>
           <th>모델</th><th>이벤트 수</th><th>입력 토큰</th><th>출력 토큰</th>
@@ -122,7 +161,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   </section>
 
   <dialog id="pricing-dialog">
-    <h2 style="margin-top:0">모델 가격 설정 (USD / 1M tokens)</h2>
+    <h2 style="margin-top:0;text-transform:none;letter-spacing:0;font-size:15px;color:var(--fg)">모델 가격 설정 (USD / 1M tokens)</h2>
+    <div class="notice">주요 모델의 가격은 이벤트 수집 시 자동으로 등록됩니다. 여기서 저장하면 수동 가격이 자동 가격보다 우선 적용됩니다.</div>
     <div class="field"><label>모델명</label><input id="p-model" list="model-list"><datalist id="model-list"></datalist></div>
     <div class="field"><label>입력 토큰 가격 (USD per 1M)</label><input id="p-input" type="number" step="any" min="0"></div>
     <div class="field"><label>출력 토큰 가격 (USD per 1M)</label><input id="p-output" type="number" step="any" min="0"></div>
@@ -135,7 +175,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   </dialog>
 
   <dialog id="rate-dialog">
-    <h2 style="margin-top:0">USD/KRW 환율 설정</h2>
+    <h2 style="margin-top:0;text-transform:none;letter-spacing:0;font-size:15px;color:var(--fg)">USD/KRW 환율 설정</h2>
     <div class="notice">환율 출처가 확정되지 않아 수동 설정 방식입니다. 외부 환율 API는 호출하지 않습니다.</div>
     <div class="field"><label>1 USD당 KRW</label><input id="r-rate" type="number" step="any" min="0"></div>
     <div class="field"><label>출처 (선택)</label><input id="r-source" placeholder="예: 한국은행 고시환율"></div>
@@ -151,12 +191,60 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 const API = "/v0/management/usage-statistics";
 let currency = "USD";
 let exchangeRate = null; // {rate, effectiveAt, ...} or null
-let lastData = { summary: null, timeseries: null, models: null, health: null };
+let lastData = { summary: null, timeseries: null, modelSeries: null, models: null, health: null };
+let keyIsAuto = false;
 
 const $ = (id) => document.getElementById(id);
 const msgBox = $("msg");
 
-function mgmtKey() { return sessionStorage.getItem("usage-stats-key") || ""; }
+// ---- management key discovery ----
+// The iframe shares the origin with the management UI, so we can reuse the
+// key the UI persisted (obfuscated zustand store "cli-proxy-auth"). The
+// obfuscation is a reversible XOR — replicated here for reading only.
+const ENC_PREFIX = "enc::v1::";
+const OBF_SALT = "cli-proxy-api-webui::secure-storage";
+
+function deobfuscate(payload) {
+  if (!payload || !payload.startsWith(ENC_PREFIX)) return payload;
+  try {
+    const keyBytes = new TextEncoder().encode(OBF_SALT + "|" + location.host + "|" + navigator.userAgent);
+    const bin = atob(payload.slice(ENC_PREFIX.length));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) ^ keyBytes[i % keyBytes.length];
+    return new TextDecoder().decode(bytes);
+  } catch { return null; }
+}
+
+function detectHostKey() {
+  try {
+    const raw = localStorage.getItem("cli-proxy-auth");
+    if (raw) {
+      const text = deobfuscate(raw);
+      const parsed = JSON.parse(text);
+      const state = parsed && (parsed.state || parsed);
+      if (state && typeof state.managementKey === "string" && state.managementKey.trim()) {
+        return state.managementKey.trim();
+      }
+    }
+  } catch { /* fall through */ }
+  try {
+    const raw = localStorage.getItem("managementKey");
+    if (raw) {
+      const text = deobfuscate(raw);
+      let value = text;
+      try { value = JSON.parse(text); } catch { /* plain string */ }
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  } catch { /* ignore */ }
+  return "";
+}
+
+function mgmtKey() {
+  const auto = detectHostKey();
+  if (auto) { keyIsAuto = true; return auto; }
+  keyIsAuto = false;
+  return sessionStorage.getItem("usage-stats-key") || "";
+}
 
 async function api(path, opts = {}) {
   const res = await fetch(API + path, {
@@ -167,7 +255,7 @@ async function api(path, opts = {}) {
       ...(opts.headers || {}),
     },
   });
-  if (res.status === 401 || res.status === 403) throw new Error("인증 실패: 관리 키를 확인하세요.");
+  if (res.status === 401 || res.status === 403) throw Object.assign(new Error("인증 실패: 관리 키를 확인하세요."), { auth: true });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
   return data;
@@ -236,67 +324,156 @@ function renderSummary(s) {
     card("마지막 수집 시각", s.lastCollectedAt ? new Date(s.lastCollectedAt).toLocaleString() : "N/A");
 }
 
-function drawLineChart(canvas, labels, values, formatValue) {
+function setupCanvas(canvas) {
   const ctx = canvas.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = w * dpr; canvas.height = h * dpr;
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, w, h);
-  const fg = getComputedStyle(document.body).color;
-  if (!values.length) {
-    ctx.fillStyle = fg; ctx.globalAlpha = .5; ctx.font = "12px sans-serif";
-    ctx.fillText("데이터 없음", 10, h / 2); ctx.globalAlpha = 1;
-    return;
-  }
-  const pad = { l: 8, r: 8, t: 8, b: 18 };
-  const max = Math.max(...values, 1);
-  const stepX = (w - pad.l - pad.r) / Math.max(values.length - 1, 1);
-  ctx.strokeStyle = "#4f8cff"; ctx.lineWidth = 1.5; ctx.beginPath();
-  values.forEach((v, i) => {
-    const x = pad.l + i * stepX;
-    const y = h - pad.b - (v / max) * (h - pad.t - pad.b);
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  ctx.fillStyle = "#4f8cff22";
-  ctx.lineTo(pad.l + (values.length - 1) * stepX, h - pad.b);
-  ctx.lineTo(pad.l, h - pad.b); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = fg; ctx.globalAlpha = .6; ctx.font = "10px sans-serif";
-  ctx.fillText(labels[0] || "", pad.l, h - 5);
-  const lastLabel = labels[labels.length - 1] || "";
-  ctx.fillText(lastLabel, w - pad.r - ctx.measureText(lastLabel).width, h - 5);
-  ctx.fillText(formatValue(max), pad.l, 12);
-  ctx.globalAlpha = 1;
+  return { ctx, w, h };
 }
 
-function drawBarChart(canvas, labels, values, formatValue) {
-  const ctx = canvas.getContext("2d");
-  const dpr = window.devicePixelRatio || 1;
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  canvas.width = w * dpr; canvas.height = h * dpr;
-  ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, w, h);
-  const fg = getComputedStyle(document.body).color;
-  if (!values.length) {
-    ctx.fillStyle = fg; ctx.globalAlpha = .5; ctx.font = "12px sans-serif";
-    ctx.fillText("데이터 없음", 10, h / 2); ctx.globalAlpha = 1;
-    return;
+// Warm-gray dark theme chart tokens (matches the management UI).
+const CHART = {
+  line: "#c9c3bb",
+  fillTop: "rgba(201,195,187,.22)",
+  fillBottom: "rgba(201,195,187,0)",
+  dotRing: "rgba(201,195,187,.35)",
+  grid: "rgba(246,244,241,.05)",
+  text: "#9c958d",
+  palette: ["#c9c3bb", "#10b981", "#ffd862", "#c65746", "#8b8680", "#6ee7b7", "#e0aa14", "#f1b0a6"],
+};
+
+function emptyChart(ctx, h) {
+  ctx.fillStyle = CHART.text; ctx.font = "12px sans-serif";
+  ctx.fillText("데이터 없음", 10, h / 2);
+}
+
+// Smooth line chart with horizontal grid lines and gradient area fill,
+// matching the management UI aesthetic.
+function drawLineChart(canvas, labels, values, formatValue) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  if (!values.length) { emptyChart(ctx, h); return; }
+
+  const pad = { l: 10, r: 10, t: 14, b: 20 };
+  const max = Math.max(...values, 1);
+  const plotW = w - pad.l - pad.r;
+  const plotH = h - pad.t - pad.b;
+  const stepX = plotW / Math.max(values.length - 1, 1);
+  const xAt = (i) => pad.l + i * stepX;
+  const yAt = (v) => pad.t + plotH - (v / max) * plotH;
+
+  // grid lines
+  ctx.strokeStyle = CHART.grid;
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 3; g++) {
+    const y = pad.t + (plotH * g) / 3;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
   }
-  const top = labels.slice(0, 8);
-  const vals = values.slice(0, 8);
-  const max = Math.max(...vals, 1);
-  const rowH = (h - 8) / top.length;
-  top.forEach((label, i) => {
-    const y = 4 + i * rowH;
-    const barW = (vals[i] / max) * (w - 140);
-    ctx.fillStyle = "#4f8cff";
-    ctx.fillRect(120, y + 2, Math.max(barW, 1), rowH - 6);
-    ctx.fillStyle = fg; ctx.font = "10px sans-serif"; ctx.globalAlpha = .8;
-    ctx.fillText(label.length > 16 ? label.slice(0, 15) + "…" : label, 4, y + rowH / 2 + 3);
-    ctx.fillText(formatValue(vals[i]), 124 + Math.max(barW, 1), y + rowH / 2 + 3);
-    ctx.globalAlpha = 1;
+
+  // area fill
+  const grad = ctx.createLinearGradient(0, pad.t, 0, h - pad.b);
+  grad.addColorStop(0, CHART.fillTop);
+  grad.addColorStop(1, CHART.fillBottom);
+  ctx.beginPath();
+  ctx.moveTo(xAt(0), yAt(values[0]));
+  for (let i = 1; i < values.length; i++) {
+    const x0 = xAt(i - 1), y0 = yAt(values[i - 1]);
+    const x1 = xAt(i), y1 = yAt(values[i]);
+    const cx = (x0 + x1) / 2;
+    ctx.bezierCurveTo(cx, y0, cx, y1, x1, y1);
+  }
+  ctx.lineTo(xAt(values.length - 1), h - pad.b);
+  ctx.lineTo(pad.l, h - pad.b);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // line
+  ctx.beginPath();
+  ctx.moveTo(xAt(0), yAt(values[0]));
+  for (let i = 1; i < values.length; i++) {
+    const x0 = xAt(i - 1), y0 = yAt(values[i - 1]);
+    const x1 = xAt(i), y1 = yAt(values[i]);
+    const cx = (x0 + x1) / 2;
+    ctx.bezierCurveTo(cx, y0, cx, y1, x1, y1);
+  }
+  ctx.strokeStyle = CHART.line;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+
+  // end point dot
+  const lastX = xAt(values.length - 1), lastY = yAt(values[values.length - 1]);
+  ctx.beginPath(); ctx.arc(lastX, lastY, 3, 0, Math.PI * 2);
+  ctx.fillStyle = CHART.line; ctx.fill();
+  ctx.beginPath(); ctx.arc(lastX, lastY, 5.5, 0, Math.PI * 2);
+  ctx.strokeStyle = CHART.dotRing; ctx.lineWidth = 2; ctx.stroke();
+
+  // labels
+  ctx.fillStyle = CHART.text; ctx.font = "10px sans-serif";
+  ctx.fillText(labels[0] || "", pad.l, h - 6);
+  const lastLabel = labels[labels.length - 1] || "";
+  ctx.fillText(lastLabel, w - pad.r - ctx.measureText(lastLabel).width, h - 6);
+  ctx.fillText(formatValue(max), pad.l, 10);
+}
+
+// Multi-series line chart: one line per model over the shared time buckets.
+function drawMultiLineChart(canvas, labels, seriesList, formatValue) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const nonEmpty = seriesList.filter(s => s.values.some(v => v > 0));
+  if (!labels.length || !nonEmpty.length) { emptyChart(ctx, h); return; }
+
+  const palette = CHART.palette;
+  const legendH = 16;
+  const pad = { l: 10, r: 10, t: 14, b: 20 + legendH };
+  const max = Math.max(...nonEmpty.flatMap(s => s.values), 1);
+  const plotW = w - pad.l - pad.r;
+  const plotH = h - pad.t - pad.b;
+  const stepX = plotW / Math.max(labels.length - 1, 1);
+  const xAt = (i) => pad.l + i * stepX;
+  const yAt = (v) => pad.t + plotH - (v / max) * plotH;
+
+  ctx.strokeStyle = CHART.grid;
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 3; g++) {
+    const y = pad.t + (plotH * g) / 3;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+  }
+
+  nonEmpty.slice(0, palette.length).forEach((series, si) => {
+    const color = palette[si % palette.length];
+    ctx.beginPath();
+    ctx.moveTo(xAt(0), yAt(series.values[0] || 0));
+    for (let i = 1; i < labels.length; i++) {
+      const x0 = xAt(i - 1), y0 = yAt(series.values[i - 1] || 0);
+      const x1 = xAt(i), y1 = yAt(series.values[i] || 0);
+      const cx = (x0 + x1) / 2;
+      ctx.bezierCurveTo(cx, y0, cx, y1, x1, y1);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = "round";
+    ctx.stroke();
   });
+
+  // legend
+  ctx.font = "10px sans-serif";
+  let lx = pad.l;
+  const ly = h - 6;
+  nonEmpty.slice(0, palette.length).forEach((series, si) => {
+    const color = palette[si % palette.length];
+    const name = series.name.length > 22 ? series.name.slice(0, 21) + "…" : series.name;
+    ctx.fillStyle = color;
+    ctx.fillRect(lx, ly - 7, 8, 3);
+    lx += 11;
+    ctx.fillStyle = CHART.text;
+    ctx.fillText(name, lx, ly - 2);
+    lx += ctx.measureText(name).width + 12;
+  });
+  ctx.fillStyle = CHART.text;
+  ctx.fillText(formatValue(max), pad.l, 10);
 }
 
 function renderTimeseries(ts) {
@@ -307,10 +484,37 @@ function renderTimeseries(ts) {
   drawLineChart($("c-cost"), labels, ts.points.map(p => p.estimatedCostUsd), v => formatCost(v));
 }
 
+// renderModelCharts draws per-model multi-line charts from the grouped
+// timeseries (one line per model over the shared time buckets).
+function renderModelCharts(grouped) {
+  const points = (grouped && grouped.points) || [];
+  const buckets = [...new Set(points.map(p => p.bucket))].sort();
+  const labels = buckets.map(b => b.slice(5));
+  const byModel = new Map();
+  points.forEach(p => {
+    if (!byModel.has(p.model)) byModel.set(p.model, new Map());
+    byModel.get(p.model).set(p.bucket, p);
+  });
+  const totals = [...byModel.entries()].map(([name, m]) => ({
+    name,
+    total: [...m.values()].reduce((acc, p) => acc + (p.totalTokens || 0), 0),
+    map: m,
+  })).sort((a, b) => b.total - a.total).slice(0, 8);
+
+  const tokenSeries = totals.map(s => ({
+    name: s.name,
+    values: buckets.map(b => (s.map.get(b) || {}).totalTokens || 0),
+  }));
+  const costSeries = totals.map(s => ({
+    name: s.name,
+    values: buckets.map(b => (s.map.get(b) || {}).estimatedCostUsd || 0),
+  }));
+  drawMultiLineChart($("c-model-tokens"), labels, tokenSeries, formatInt);
+  drawMultiLineChart($("c-model-cost"), labels, costSeries, v => formatCost(v));
+}
+
 function renderModels(data) {
   const models = data.models || [];
-  drawBarChart($("c-model-tokens"), models.map(m => m.model), models.map(m => m.reportedTotalTokens || m.calculatedTotalTokens), formatInt);
-  drawBarChart($("c-model-cost"), models.map(m => m.model), models.map(m => m.estimatedCostUsd), v => formatCost(v));
   $("model-table").innerHTML = models.map(m =>
     "<tr><td>" + escapeHTML(m.model) + "</td><td>" + formatInt(m.events) + "</td><td>" + formatInt(m.inputTokens) +
     "</td><td>" + formatInt(m.outputTokens) + "</td><td>" + formatInt(m.reportedTotalTokens) +
@@ -348,26 +552,34 @@ async function loadAll() {
     const range = rangeParams();
     const bucket = bucketParam();
     const tsQuery = range ? range + "&bucket=" + bucket : "?bucket=" + bucket;
-    const [summary, timeseries, models, health, rate] = await Promise.all([
+    const [summary, timeseries, modelSeries, models, health, rate] = await Promise.all([
       api("/summary" + range),
       api("/timeseries" + tsQuery),
+      api("/timeseries" + tsQuery + "&groupBy=model"),
       api("/models" + range),
       api("/health"),
       api("/exchange-rate"),
     ]);
     exchangeRate = rate && rate.rate ? rate : null;
-    lastData = { summary, timeseries, models, health };
+    lastData = { summary, timeseries, modelSeries, models, health };
     renderSummary(summary);
     renderTimeseries(timeseries);
+    renderModelCharts(modelSeries);
     renderModels(models);
     renderHealth(health);
     $("content").classList.remove("hidden");
+    $("auth-section").classList.add("hidden");
     $("status-pill").textContent = "연결됨";
     $("status-pill").className = "pill ok";
+    $("key-source-pill").classList.toggle("hidden", !keyIsAuto);
   } catch (err) {
     showMessage(err.message, true);
     $("status-pill").textContent = "오류";
     $("status-pill").className = "pill bad";
+    if (err.auth) {
+      $("auth-section").classList.remove("hidden");
+      $("key-source-pill").classList.add("hidden");
+    }
   }
 }
 
@@ -375,6 +587,7 @@ function rerenderCosts() {
   if (!lastData.summary) return;
   renderSummary(lastData.summary);
   renderTimeseries(lastData.timeseries);
+  renderModelCharts(lastData.modelSeries);
   renderModels(lastData.models);
 }
 
@@ -394,8 +607,8 @@ function setCurrency(next) {
   currency = next;
   $("cur-usd").className = next === "USD" ? "toggle-on" : "";
   $("cur-krw").className = next === "KRW" ? "toggle-on" : "";
-  $("cur-usd").style.borderRadius = "8px 0 0 8px";
-  $("cur-krw").style.borderRadius = "0 8px 8px 0";
+  $("cur-usd").style.borderRadius = "10px 0 0 10px";
+  $("cur-krw").style.borderRadius = "0 10px 10px 0";
   if (next === "KRW" && (!exchangeRate || !exchangeRate.rate)) {
     showMessage("환율이 설정되지 않았습니다. [환율 설정] 버튼에서 1 USD당 KRW 환율을 등록하세요.", true);
   } else {
@@ -455,7 +668,7 @@ $("r-save").addEventListener("click", async () => {
 });
 
 $("cleanup-btn").addEventListener("click", async () => {
-  if (!confirm("보존 기간(" + "365일 기본" + ")을 초과한 데이터를 정리합니다. 계속할까요?\n보존 기간을 줄이면 다음 정리 작업에서 오래된 데이터가 삭제될 수 있습니다.")) return;
+  if (!confirm("보존 기간을 초과한 데이터를 정리합니다. 계속할까요?\n보존 기간을 줄이면 다음 정리 작업에서 오래된 데이터가 삭제될 수 있습니다.")) return;
   try {
     const result = await api("/cleanup", { method: "POST" });
     showMessage("정리 완료: 이벤트 " + result.deletedEvents + "건 삭제, 집계 " + result.aggregatedDays + "건 반영");
@@ -463,8 +676,13 @@ $("cleanup-btn").addEventListener("click", async () => {
   } catch (err) { showMessage(err.message, true); }
 });
 
-// auto-connect when a key is already stored
-if (mgmtKey()) { $("mgmt-key").value = "********"; loadAll(); }
+// Connect automatically: host key (localStorage) or a previously entered key.
+if (mgmtKey()) {
+  loadAll();
+} else {
+  $("auth-section").classList.remove("hidden");
+  $("status-pill").textContent = "미연결";
+}
 window.addEventListener("resize", () => rerenderCosts());
 </script>
 </main>

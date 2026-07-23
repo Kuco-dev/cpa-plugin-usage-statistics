@@ -27,7 +27,7 @@ const (
 )
 
 // pluginVersion is injected at build time via -ldflags "-X main.pluginVersion=...".
-var pluginVersion = "0.1.0"
+var pluginVersion = "0.2.0"
 
 func main() {}
 

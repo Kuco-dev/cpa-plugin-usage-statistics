@@ -134,7 +134,9 @@ func fileIdentity(info os.FileInfo) string {
 }
 
 // priceEvents computes estimated USD cost per event with the currently
-// active pricing rules. Events for models without a rule get nil cost.
+// active pricing rules. Models without a rule are auto-registered from the
+// built-in pricing table when a match exists; otherwise the event gets nil
+// cost.
 func (svc *usageService) priceEvents(events []usageEvent) ([]*float64, []*int64, []*int64) {
 	costs := make([]*float64, len(events))
 	ruleIDs := make([]*int64, len(events))
@@ -147,7 +149,22 @@ func (svc *usageService) priceEvents(events []usageEvent) ([]*float64, []*int64,
 	for i, event := range events {
 		rule, ok := rules[event.Model]
 		if !ok {
-			continue
+			// Auto-register a default price for known models so costs work
+			// without manual configuration. Manual rules always win because
+			// this path only runs when no active rule exists.
+			builtin, found := lookupBuiltinPricing(event.Model)
+			if !found {
+				continue
+			}
+			created, errUpsert := svc.db.upsertPricingRule(event.Model, builtin.Input, builtin.Output)
+			if errUpsert != nil {
+				continue
+			}
+			rules[event.Model] = created
+			rule = created
+			// Also price any previously stored events of this model that
+			// were collected before the default price was registered.
+			_, _ = svc.fillUnpricedCosts(event.Model, created)
 		}
 		cost := computeCostUSD(event.InputTokens, event.OutputTokens, rule)
 		costs[i] = &cost
