@@ -1,0 +1,7 @@
+{"timestamp":"2026-07-23T01:00:00Z","model":"model-a","prompt_tokens":1000,"completion_tokens":500,"total_tokens":1500}
+{"timestamp":"2026-07-23T01:01:00Z","model":"model-a","prompt_tokens":"2000","completion_tokens":"700","total_tokens":"2700"}
+{"timestamp":"2026-07-23T01:02:00Z","model":"model-b","prompt_tokens":300,"completion_tokens":100,"total_tokens":450}
+{"timestamp":"2026-07-23T01:03:00Z","model":"unknown-model","prompt_tokens":100,"completion_tokens":50,"total_tokens":150}
+{"timestamp":"invalid-date","model":"model-a","prompt_tokens":100,"completion_tokens":50,"total_tokens":150}
+{"timestamp":"2026-07-23T01:05:00Z","model":"","prompt_tokens":100,"completion_tokens":50,"total_tokens":150}
+{"timestamp":"2026-07-23T01:06:00Z","model":"model-a","prompt_tokens":-1,"completion_tokens":50,"total_tokens":49}

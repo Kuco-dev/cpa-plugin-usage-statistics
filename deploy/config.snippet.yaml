@@ -1,0 +1,22 @@
+# Add to CLIProxyAPI/config.yaml.
+# The plugin binary must be at: CLIProxyAPI/plugins/usage-statistics.so
+plugins:
+  enabled: true
+  dir: plugins
+  configs:
+    usage-statistics:
+      enabled: true
+      priority: 1
+      # All paths are relative to the CLIProxyAPI install root (/CLIProxyAPI in Docker).
+      log-path: logs/access.log
+      database-path: data/stats.db
+      retention-days: 365
+      # 0 = same as retention-days; set larger to keep daily aggregates longer.
+      aggregate-retention-days: 0
+      poll-interval-seconds: 10
+      # The plugin receives usage records from CLIProxyAPI (usage.handle) and
+      # appends them to log-path in the confirmed 5-field JSONL format, then
+      # ingests them through the collector. Disable if another component
+      # already writes access.log.
+      write-access-log: true
+      max-token-value: 100000000

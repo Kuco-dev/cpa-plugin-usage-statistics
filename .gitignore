@@ -1,0 +1,21 @@
+# build artifacts
+dist/
+*.so
+*.dll
+*.dylib
+*.h
+cpa-plugin-usage-statistics
+cpa-plugin-usage-statistics.exe
+
+# local runtime data
+*.db
+*.db-wal
+*.db-shm
+logs/
+data/
+
+# editor/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
