@@ -87,7 +87,8 @@ easiest path matches the CLIProxyAPI builder image:
 make docker-build
 # or natively:
 make build            # produces dist/usage-statistics.{so|dylib|dll}
-make test             # pure-Go tests, no CGO needed
+make test             # Go suite; Node.js 18+ also runs page JavaScript tests
+make test-ui          # requires Node.js; fails instead of skipping frontend tests
 ```
 
 ## Install (Docker Compose)
@@ -118,11 +119,48 @@ compose file already mounts `./logs:/CLIProxyAPI/logs` and
    docker compose up -d
    ```
 
-5. Open the Management Center. A **Usage & Cost** menu appears in the sidebar
-   (plugin resources). The page asks for the CPA management key because plugin
-   iframes are served from the CPA backend origin and cannot read the
-   Management Center's frontend auth store. The key is held in
-   `sessionStorage` only.
+5. Log in to the Management Center at the **same origin as CPA** with
+   **Remember password** enabled, then open **Usage & Cost**. The dashboard
+   automatically reuses that saved login; it has no key input, Connect button,
+   or separate credential storage. If the saved login is unavailable or rejected,
+   renew the Management Center login and reload the dashboard.
+
+### Authentication compatibility and limits
+
+- CPAMC v1.27.3 uses `cli-proxy-auth` with `enc::v2::` reversible obfuscation
+  (salt + host, no user agent). Verified legacy `enc::v1::` saved logins remain
+  supported. Plaintext, standalone legacy keys, unknown formats, cross-origin
+  embeddings, and saved API bases that do not match this origin are rejected.
+- This is a **read-only compatibility adapter**, not a public session API.
+  CPAMC does not currently pass its in-memory login to plugin iframes. Therefore
+  memory-only logins (Remember password off), separate frontend origins, and
+  reverse-proxy subpath bases are not supported by this plugin-only solution.
+- The plugin never writes a management key to localStorage/sessionStorage, HTML,
+  or URLs. CPAMC itself still stores the remembered key with reversible XOR;
+  this is **not encryption** and does not remove that pre-existing exposure.
+- Every read and mutation uses the same authenticated API function. Requests
+  are serialized; a 401/403 or indeterminate transport failure blocks further
+  submissions of that credential within the page, including after switching
+  between saved logins. There is no automatic authentication retry.
+  reloading a rejected login: a fresh document cannot retain the rejection state
+  without additional persistence, and CPA bans repeated failures.
+- Cookies do not authenticate the Management API. CPA still validates the
+  Bearer header and the remote-management restriction. Public resources serve
+  only the HTML shell; data, pricing, exchange rate and cleanup remain protected.
+- To support every login without browser-persisted keys, a separately approved
+  Management Center change is required: a source/origin-checked, route-allowlisted
+  parent request broker that never sends the key to the iframe. No host changes
+  are included here.
+
+### SDK and ABI
+
+The dependency stays at `github.com/router-for-me/CLIProxyAPI/v7 v7.2.95`.
+CPA v8.0.51 uses native ABI 1 and RPC schema 10, and explicitly accepts older
+plugin schemas including this plugin's schema 1. Plugin management/resource
+paths still use `/v0/management` and `/v0/resource/plugins`; CPAMC's core API
+move to `/v8/management` does not move plugin routes. Do not blindly upgrade
+SDK or rewrite those prefixes. See `docs/AUTH_COMPATIBILITY_KO.md` for evidence
+and the verification boundary.
 
 ### Single writer
 

@@ -23,8 +23,8 @@ func handleManagement(raw []byte) ([]byte, error) {
 	path := strings.TrimRight(strings.TrimSpace(req.Path), "/")
 	method := strings.ToUpper(strings.TrimSpace(req.Method))
 
-	// Browser-navigable resource page (unauthenticated route; the page itself
-	// asks for the management key to call the authenticated API).
+	// Public browser-navigable shell only. Its client reuses a saved host login;
+	// all statistics and mutations stay behind CPA's management middleware.
 	if method == http.MethodGet && path == resourceBasePath+"/usage" {
 		return okEnvelope(htmlResponse(http.StatusOK, usagePageHTML()))
 	}

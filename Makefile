@@ -13,7 +13,7 @@ PLUGIN_EXT = $(or $(EXT_$(GOOS)),so)
 PLUGIN_OUTPUT ?= $(BUILD_DIR)/$(PLUGIN_NAME).$(PLUGIN_EXT)
 PLUGIN_HEADER = $(basename $(PLUGIN_OUTPUT)).h
 
-.PHONY: build test vet clean docker-build
+.PHONY: build test test-ui vet clean docker-build
 
 build:
 	mkdir -p $(dir $(PLUGIN_OUTPUT))
@@ -22,6 +22,11 @@ build:
 
 test:
 	go test ./...
+
+# Explicit frontend gate (go test skips this suite when Node is unavailable).
+test-ui:
+	node --version
+	go test -count=1 -run '^TestPageJavaScript$$' -v .
 
 vet:
 	go vet ./...

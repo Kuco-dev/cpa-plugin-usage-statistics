@@ -79,7 +79,8 @@ Go 1.26+ 와 CGO(C 툴체인)가 필요합니다. 배포 서버에서는 CLIProx
 make docker-build
 # 또는 네이티브 빌드:
 make build            # dist/usage-statistics.{so|dylib|dll} 생성
-make test             # 순수 Go 테스트, CGO 불필요
+make test             # Go 테스트 (Node.js 18+가 있으면 JS 테스트도 실행)
+make test-ui          # Node.js 필수: JS 테스트가 조용히 생략되지 않는 별도 gate
 ```
 
 ## 설치 (Docker Compose)
@@ -110,11 +111,43 @@ make test             # 순수 Go 테스트, CGO 불필요
    docker compose up -d
    ```
 
-5. Management Center를 엽니다. 사이드바에 **Usage & Cost** 메뉴가
-   나타납니다(플러그인 리소스). 플러그인 iframe은 CPA 백엔드 origin에서
-   서빙되어 Management Center의 프론트엔드 인증 저장소를 읽을 수 없으므로,
-   페이지에서 CPA 관리 키를 입력받습니다. 키는 `sessionStorage`에만
-   보관됩니다.
+5. CPA와 **동일 origin의 Management Center**에서 **비밀번호 기억**을
+   선택해 로그인하고 **Usage & Cost** 메뉴를 엽니다. 저장된 로그인을
+   자동 재사용하며 플러그인에는 키 입력창·연결 버튼·별도 키 저장소가 없습니다.
+   인증 정보를 사용할 수 없으면 Management Center에서 로그인을 갱신한 뒤
+   대시보드를 다시 여세요.
+
+### 인증 호환성과 제한
+
+- CPAMC v1.27.3의 `cli-proxy-auth` / `enc::v2::` 형식(salt + host, UA 제외)을
+  지원합니다. 검증한 기존 `enc::v1::` 저장 로그인도 지원합니다. 평문·단독
+  legacy 키·미지원 형식·다른 origin의 iframe·저장된 API 주소 불일치는 거부합니다.
+- 이는 **읽기 전용 호환 어댑터**이지 공식 세션 API가 아닙니다. 순정 CPAMC는
+  메모리에만 있는 로그인 상태를 iframe에 전달하지 않습니다. 따라서
+  **비밀번호 기억을 끈 로그인, 별도 프런트엔드 origin, 프록시 하위 경로는
+  이 플러그인 단독 수정의 지원 범위 밖**입니다.
+- 플러그인은 관리 키를 HTML·URL·localStorage·sessionStorage에 새로 저장하지
+  않습니다. 다만 CPAMC가 기억한 키는 여전히 기존 localStorage에 가역 XOR로
+  저장됩니다. **암호화가 아니며 기존 저장소 노출까지 제거한 것은 아닙니다.**
+- 조회·설정 변경을 공통 API 함수에서 직렬화하고, 401/403 또는 응답 유실·timeout을
+  겪은 키는 현재 페이지에서 재전송하지 않습니다. 키를 바꿨다가 되돌려도 차단을
+  유지합니다. 자동 재시도는 없습니다. 문서를 새로 열면
+  메모리의 차단 상태도 초기화되므로, 로그인 갱신 없이 반복 새로고침하지 마세요.
+- Cookie만으로 관리자 인증이 되지 않습니다. Bearer 관리 키와 원격 관리
+  제한은 기존 호스트 미들웨어가 그대로 검증합니다. 공개 리소스에는 빈 HTML
+  껍데기만 있고 통계·가격·환율·정리 API는 모두 관리자 인증 뒤에 남습니다.
+- 저장되지 않은 로그인까지 지원하려면 Management Center에 origin/source
+  검증과 API 경로 제한을 갖춘 부모 페이지 요청 대행 기능이 필요합니다.
+  iframe에 관리 키를 전달하지 않는 방식이며, 이번 작업에는 호스트 수정이 없습니다.
+
+### SDK·ABI
+
+SDK는 `github.com/router-for-me/CLIProxyAPI/v7 v7.2.95`를 유지합니다.
+CPA v8.0.51의 native ABI는 1, RPC schema는 10이며 이 플러그인의 schema 1을
+하위 호환으로 수용합니다. 플러그인 경로는 여전히 `/v0/management` 및
+`/v0/resource/plugins`입니다. CPAMC 핵심 API의 `/v8/management` 전환과
+혼동하여 플러그인 경로를 변경하지 마세요. 근거·검증 범위는
+[`docs/AUTH_COMPATIBILITY_KO.md`](docs/AUTH_COMPATIBILITY_KO.md)를 확인하세요.
 
 ### 단일 writer
 

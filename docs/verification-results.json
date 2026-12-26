@@ -1,0 +1,131 @@
+{
+  "artifact_sha256": "74685e6371eb8b481cb2cadbcd9a87a3d082fd9586811e1c6f6d67553ef046d2",
+  "host_version": "v8.0.51",
+  "management_center_version": "v1.27.3",
+  "environment": "isolated loopback Linux/amd64; stock host binaries, synthetic fixtures",
+  "verified_criteria": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "results": [
+    {
+      "id": "02-menu",
+      "status": "pass",
+      "detail": "stock CPAMC sidebar includes Usage & Cost"
+    },
+    {
+      "id": "03-auto-login",
+      "status": "pass",
+      "detail": "real CPAMC saved-login flow; same-origin iframe; no plugin key input"
+    },
+    {
+      "id": "01-registration",
+      "status": "pass",
+      "detail": "native .so loaded by unmodified CPA v8.0.51"
+    },
+    {
+      "id": "04-24h",
+      "status": "pass",
+      "detail": "dashboard event count 1"
+    },
+    {
+      "id": "05-7d",
+      "status": "pass",
+      "detail": "dashboard event count 2"
+    },
+    {
+      "id": "06-30d",
+      "status": "pass",
+      "detail": "dashboard event count 3"
+    },
+    {
+      "id": "07-all",
+      "status": "pass",
+      "detail": "dashboard event count 4"
+    },
+    {
+      "id": "08-model-tokens",
+      "status": "pass",
+      "detail": "two models and 6,000,000 tokens"
+    },
+    {
+      "id": "09-cost",
+      "status": "pass",
+      "detail": "built-in pricing total USD 15.9"
+    },
+    {
+      "id": "11-pricing",
+      "status": "pass",
+      "detail": "UI PUT + GET verified; historical prices retained"
+    },
+    {
+      "id": "12-exchange-rate",
+      "status": "pass",
+      "detail": "UI PUT + GET verified"
+    },
+    {
+      "id": "10-currency",
+      "status": "pass",
+      "detail": "USD/KRW conversion rendered from persisted exchange rate"
+    },
+    {
+      "id": "13-health",
+      "status": "pass",
+      "detail": "healthy API and visible diagnostic cards"
+    },
+    {
+      "id": "14-cleanup",
+      "status": "pass",
+      "detail": "only expired fixture removed; aggregate retained"
+    },
+    {
+      "id": "security-management-auth",
+      "status": "pass",
+      "detail": "all 11 unauthenticated routes rejected with 401"
+    },
+    {
+      "id": "security-remote",
+      "status": "pass",
+      "detail": "allow-remote=false remains enforced (trusted loopback test proxy)"
+    },
+    {
+      "id": "security-no-new-storage",
+      "status": "pass",
+      "detail": "no key URLs, no plugin credential store, no JavaScript page errors"
+    },
+    {
+      "id": "15-restart-persistence",
+      "status": "pass",
+      "detail": "final artifact: actual SIGTERM/restart preserves SQLite statistics, pricing, rate, and original log hash"
+    },
+    {
+      "id": "16-reregister",
+      "status": "pass",
+      "detail": "final artifact: real host disable/enable, four events/cost and log hash preserved"
+    },
+    {
+      "id": "security-iframe-logout",
+      "status": "pass",
+      "detail": "actual storage event invalidates delayed setting dialog and clears values"
+    },
+    {
+      "id": "security-transport-stop",
+      "status": "pass",
+      "detail": "injected connection loss stops the real browser request queue"
+    }
+  ]
+}

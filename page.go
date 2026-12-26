@@ -1,10 +1,9 @@
 package main
 
-// usagePageHTML renders the "Usage & Cost" resource page. The page is served
-// from the CPA backend origin inside the Management Center iframe. Because the
-// iframe shares the origin with the management UI, the page first tries to
-// reuse the management key the UI already persisted (obfuscated localStorage
-// entry "cli-proxy-auth"); manual entry is only shown as a fallback.
+// usagePageHTML renders the public dashboard shell, never credentials or data.
+// Management requests remain authenticated by CPA. The isolated compatibility
+// adapter below reads an existing same-origin Management Center saved login;
+// memory-only or cross-origin logins require host support and fail closed.
 func usagePageHTML() string {
 	return `<!doctype html>
 <html lang="ko">
@@ -105,10 +104,6 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     <div class="sub">logs/access.log에서 수집한 토큰 사용량과 예상 비용 통계입니다. 주요 모델 가격은 자동으로 등록됩니다.</div>
   </div>
 
-  <section id="auth-section" class="row hidden" style="margin-bottom:14px">
-    <input id="mgmt-key" type="password" placeholder="CPA Management Key" style="min-width:240px">
-    <button id="connect-btn" class="primary">연결</button>
-  </section>
 
   <section class="row" style="margin-bottom:14px">
     <select id="range-select">
@@ -192,74 +187,123 @@ const API = "/v0/management/usage-statistics";
 let currency = "USD";
 let exchangeRate = null; // {rate, effectiveAt, ...} or null
 let lastData = { summary: null, timeseries: null, modelSeries: null, models: null, health: null };
-let keyIsAuto = false;
+
 
 const $ = (id) => document.getElementById(id);
 const msgBox = $("msg");
 
-// ---- management key discovery ----
-// The iframe shares the origin with the management UI, so we can reuse the
-// key the UI persisted (obfuscated zustand store "cli-proxy-auth"). The
-// obfuscation is a reversible XOR — replicated here for reading only.
-const ENC_PREFIX = "enc::v1::";
-const OBF_SALT = "cli-proxy-api-webui::secure-storage";
+// ---- read-only Management Center saved-login compatibility adapter ----
+// Verified against CPAMC v1.27.3 (enc::v2::), with legacy v1 compatibility.
+// This is not a session API or encryption. Never write or migrate credentials.
+const savedLogin = (() => {
+  const salt = "cli-proxy-api-webui::secure-storage";
+  return () => {
+    try {
+      if (window.parent !== window && window.parent.location.origin !== location.origin) return "";
+      if (localStorage.getItem("isLoggedIn") !== "true") return "";
+      const raw = localStorage.getItem("cli-proxy-auth") || "";
+      const legacy = raw.startsWith("enc::v1::");
+      if (!legacy && !raw.startsWith("enc::v2::")) return "";
+      const keyBytes = new TextEncoder().encode(salt + "|" + location.host + (legacy ? "|" + navigator.userAgent : ""));
+      const bin = atob(raw.slice(9));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) ^ keyBytes[i % keyBytes.length];
+      const parsed = JSON.parse(new TextDecoder().decode(bytes));
+      const state = parsed && parsed.state;
+      if (!state || state.rememberPassword !== true || typeof state.apiBase !== "string") return "";
+      const base = new URL(state.apiBase);
+      if (base.origin !== location.origin || base.pathname.replace(/\/$/, "") !== "" || base.search || base.hash || base.username || base.password) return "";
+      return typeof state.managementKey === "string" ? state.managementKey.trim() : "";
+    } catch { return ""; }
+  };
+})();
 
-function deobfuscate(payload) {
-  if (!payload || !payload.startsWith(ENC_PREFIX)) return payload;
-  try {
-    const keyBytes = new TextEncoder().encode(OBF_SALT + "|" + location.host + "|" + navigator.userAgent);
-    const bin = atob(payload.slice(ENC_PREFIX.length));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) ^ keyBytes[i % keyBytes.length];
-    return new TextDecoder().decode(bytes);
-  } catch { return null; }
+function loginRequired() {
+  return Object.assign(new Error("Management Center 로그인이 필요하거나 저장된 로그인이 만료되었습니다. 같은 주소의 Management Center에서 로그인 상태를 갱신하세요. 이 호스트는 저장된 로그인만 공유하므로 ‘비밀번호 기억’이 필요합니다."), { auth: true });
 }
 
-function detectHostKey() {
-  try {
-    const raw = localStorage.getItem("cli-proxy-auth");
-    if (raw) {
-      const text = deobfuscate(raw);
-      const parsed = JSON.parse(text);
-      const state = parsed && (parsed.state || parsed);
-      if (state && typeof state.managementKey === "string" && state.managementKey.trim()) {
-        return state.managementKey.trim();
+let authRevision = 0;
+function clearSessionView() {
+  lastData = { summary: null, timeseries: null, modelSeries: null, models: null, health: null };
+  exchangeRate = null;
+  $("content").classList.add("hidden");
+  $("key-source-pill").classList.add("hidden");
+  $("status-pill").textContent = "로그인 갱신 필요";
+  $("status-pill").className = "pill bad";
+  for (const id of ["summary-cards", "model-table", "health-cards", "model-list", "p-list", "r-info"]) $(id).textContent = "";
+  for (const id of ["p-model", "p-input", "p-output", "r-rate", "r-source"]) $(id).value = "";
+  $("p-recalc").checked = false;
+  $("pricing-dialog").close();
+  $("rate-dialog").close();
+  showMessage(loginRequired().message, true);
+}
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key === "cli-proxy-auth" || event.key === "isLoggedIn") {
+    authRevision++;
+    clearSessionView();
+  }
+});
+
+// Serialize every request, including settings writes: the CPA host bans an IP
+// after five failures, so parallel startup probes are unsafe with an expired key.
+const api = (() => {
+  let queue = Promise.resolve();
+  const blockedKeys = new Set(); // memory only; never retry these credentials in this page
+  return (path, opts = {}) => {
+    const key = savedLogin();
+    const revision = authRevision;
+    const request = queue.then(async () => {
+      if (!key || blockedKeys.has(key) || savedLogin() !== key || revision !== authRevision) throw loginRequired();
+      const match = typeof path === "string" && path.match(/^\/(capabilities|summary|timeseries|models|events|health|pricing|exchange-rate|cleanup)(?:\?[^#]*)?$/);
+      const method = (opts.method || "GET").toUpperCase();
+      const allowed = match && (method === "GET" && match[1] !== "cleanup" || method === "PUT" && ["pricing", "exchange-rate"].includes(match[1]) || method === "POST" && match[1] === "cleanup");
+      if (!allowed) throw new Error("허용되지 않은 통계 API 요청입니다.");
+      const url = new URL(API + path, location.origin);
+      if ([...url.searchParams.keys()].some(name => !["from", "to", "bucket", "groupBy", "model", "limit", "offset"].includes(name))) throw new Error("허용되지 않은 통계 API 쿼리입니다.");
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const res = await fetch(API + path, {
+          method,
+          body: opts.body,
+          credentials: "omit",
+          mode: "same-origin",
+          redirect: "error",
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+          signal: controller.signal,
+          headers: {
+            ...(opts.body ? { "Content-Type": "application/json" } : {}),
+            "Authorization": "Bearer " + key,
+          },
+        }).catch(() => {
+          // A lost response may still count as an auth failure at the host.
+          blockedKeys.add(key);
+          throw loginRequired();
+        });
+        if (res.status === 401 || res.status === 403) {
+          blockedKeys.add(key);
+          throw loginRequired();
+        }
+        const data = await res.json().catch((err) => {
+          if (!controller.signal.aborted && err && err.name === "SyntaxError") return {};
+          blockedKeys.add(key);
+          throw loginRequired();
+        });
+        if (savedLogin() !== key || revision !== authRevision) throw loginRequired();
+        if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+        return data;
+      } finally {
+        clearTimeout(timeout);
       }
-    }
-  } catch { /* fall through */ }
-  try {
-    const raw = localStorage.getItem("managementKey");
-    if (raw) {
-      const text = deobfuscate(raw);
-      let value = text;
-      try { value = JSON.parse(text); } catch { /* plain string */ }
-      if (typeof value === "string" && value.trim()) return value.trim();
-    }
-  } catch { /* ignore */ }
-  return "";
-}
-
-function mgmtKey() {
-  const auto = detectHostKey();
-  if (auto) { keyIsAuto = true; return auto; }
-  keyIsAuto = false;
-  return sessionStorage.getItem("usage-stats-key") || "";
-}
-
-async function api(path, opts = {}) {
-  const res = await fetch(API + path, {
-    ...opts,
-    headers: {
-      "Authorization": "Bearer " + mgmtKey(),
-      ...(opts.body ? { "Content-Type": "application/json" } : {}),
-      ...(opts.headers || {}),
-    },
-  });
-  if (res.status === 401 || res.status === 403) throw Object.assign(new Error("인증 실패: 관리 키를 확인하세요."), { auth: true });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
-  return data;
-}
+    });
+    queue = request.catch(() => {});
+    return request.catch((err) => {
+      if (err.auth) clearSessionView();
+      throw err;
+    });
+  };
+})();
 
 function showMessage(text, isError) {
   msgBox.innerHTML = "";
@@ -562,22 +606,22 @@ async function loadAll() {
     ]);
     exchangeRate = rate && rate.rate ? rate : null;
     lastData = { summary, timeseries, modelSeries, models, health };
+    $("content").classList.remove("hidden");
     renderSummary(summary);
     renderTimeseries(timeseries);
     renderModelCharts(modelSeries);
     renderModels(models);
     renderHealth(health);
-    $("content").classList.remove("hidden");
-    $("auth-section").classList.add("hidden");
+
     $("status-pill").textContent = "연결됨";
     $("status-pill").className = "pill ok";
-    $("key-source-pill").classList.toggle("hidden", !keyIsAuto);
+    $("key-source-pill").classList.remove("hidden");
   } catch (err) {
     showMessage(err.message, true);
     $("status-pill").textContent = "오류";
     $("status-pill").className = "pill bad";
     if (err.auth) {
-      $("auth-section").classList.remove("hidden");
+      $("content").classList.add("hidden");
       $("key-source-pill").classList.add("hidden");
     }
   }
@@ -592,12 +636,7 @@ function rerenderCosts() {
 }
 
 // ---- events ----
-$("connect-btn").addEventListener("click", () => {
-  const key = $("mgmt-key").value.trim();
-  if (!key) { showMessage("관리 키를 입력하세요.", true); return; }
-  sessionStorage.setItem("usage-stats-key", key);
-  loadAll();
-});
+
 $("refresh-btn").addEventListener("click", loadAll);
 $("range-select").addEventListener("change", loadAll);
 $("cur-usd").addEventListener("click", () => setCurrency("USD"));
@@ -619,12 +658,17 @@ function setCurrency(next) {
 
 // pricing dialog
 $("pricing-btn").addEventListener("click", async () => {
+  const revision = authRevision;
   try {
     const data = await api("/pricing");
+    if (revision !== authRevision) return;
     $("p-list").innerHTML = (data.rules || []).map(r =>
       escapeHTML(r.model) + " — in $" + r.inputPricePerMillion + "/M, out $" + r.outputPricePerMillion + "/M (v" + r.version + ")"
     ).join("<br>") || "등록된 가격 규칙이 없습니다.";
-  } catch (err) { $("p-list").textContent = err.message; }
+  } catch (err) {
+    if (err.auth || revision !== authRevision) return;
+    $("p-list").textContent = err.message;
+  }
   $("pricing-dialog").showModal();
 });
 $("p-cancel").addEventListener("click", () => $("pricing-dialog").close());
@@ -643,8 +687,10 @@ $("p-save").addEventListener("click", async () => {
 
 // rate dialog
 $("rate-btn").addEventListener("click", async () => {
+  const revision = authRevision;
   try {
     const rate = await api("/exchange-rate");
+    if (revision !== authRevision) return;
     if (rate && rate.rate) {
       $("r-rate").value = rate.rate;
       $("r-source").value = rate.sourceName || "";
@@ -652,7 +698,10 @@ $("rate-btn").addEventListener("click", async () => {
     } else {
       $("r-info").textContent = "환율 미설정";
     }
-  } catch (err) { $("r-info").textContent = err.message; }
+  } catch (err) {
+    if (err.auth || revision !== authRevision) return;
+    $("r-info").textContent = err.message;
+  }
   $("rate-dialog").showModal();
 });
 $("r-cancel").addEventListener("click", () => $("rate-dialog").close());
@@ -676,13 +725,8 @@ $("cleanup-btn").addEventListener("click", async () => {
   } catch (err) { showMessage(err.message, true); }
 });
 
-// Connect automatically: host key (localStorage) or a previously entered key.
-if (mgmtKey()) {
-  loadAll();
-} else {
-  $("auth-section").classList.remove("hidden");
-  $("status-pill").textContent = "미연결";
-}
+// No credential form or separate storage: try the existing host login once.
+loadAll();
 window.addEventListener("resize", () => rerenderCosts());
 </script>
 </main>
